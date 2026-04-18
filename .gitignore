@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.env
+uvicorn_log.txt
+.streamlit/secrets.toml
+trading_app.db
+*.sqlite3
+*.db

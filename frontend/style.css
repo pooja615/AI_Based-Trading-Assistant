@@ -1,0 +1,235 @@
+:root {
+    --bg: #fff8f2;
+    --bg-soft: #fff3eb;
+    --bg-accent: #fde7dc;
+    --card: #ffffff;
+    --card-alt: #fffaf7;
+    --text: #2b1f1a;
+    --muted: #7b6a62;
+    --border: #f0d9cc;
+    --accent: #e76f51;
+    --accent-2: #f4a261;
+    --accent-3: #f6c7b6;
+    --danger: #d1495b;
+    --warning: #d88c2f;
+    --success: #3b8f6b;
+    --shadow: 0 16px 40px rgba(161, 93, 61, 0.10);
+}
+
+.stApp {
+    font-family: "Aptos", "Segoe UI", "Trebuchet MS", sans-serif !important;
+    background:
+        radial-gradient(circle at top left, rgba(244, 162, 97, 0.20), transparent 24%),
+        radial-gradient(circle at top right, rgba(231, 111, 81, 0.12), transparent 22%),
+        radial-gradient(circle at bottom left, rgba(246, 199, 182, 0.18), transparent 24%),
+        linear-gradient(180deg, var(--bg-soft) 0%, var(--bg) 100%) !important;
+    color: var(--text) !important;
+}
+
+[data-testid="stHeader"] {
+    background: rgba(255, 248, 242, 0.85) !important;
+}
+
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #fffefd 0%, #fff3eb 100%) !important;
+    border-right: 1px solid var(--border);
+}
+
+[data-testid="stSidebar"] * {
+    color: var(--text) !important;
+}
+
+.glass-card {
+    background: linear-gradient(180deg, var(--card) 0%, var(--card-alt) 100%);
+    border-radius: 24px;
+    border: 1px solid var(--border);
+    padding: 22px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow);
+}
+
+h1, h2, h3, h4, h5 {
+    color: var(--text) !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.02em;
+}
+
+h1 {
+    font-size: 2.6rem !important;
+}
+
+p, label, span, div, small {
+    color: var(--text) !important;
+}
+
+.stCaption, [data-testid="stCaptionContainer"] {
+    color: var(--muted) !important;
+}
+
+.stButton > button {
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%) !important;
+    color: #ffffff !important;
+    border: none !important;
+    border-radius: 14px !important;
+    padding: 0.72rem 1.1rem !important;
+    font-weight: 600 !important;
+    box-shadow: 0 10px 24px rgba(231, 111, 81, 0.18) !important;
+}
+
+.stButton > button:hover {
+    filter: brightness(1.03);
+    transform: translateY(-1px);
+}
+
+.stTextInput input,
+.stNumberInput input,
+.stTextArea textarea,
+.stDateInput input {
+    background: #fffdfb !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 14px !important;
+}
+
+.stTextInput input:focus,
+.stNumberInput input:focus,
+.stTextArea textarea:focus {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 3px rgba(231, 111, 81, 0.10) !important;
+}
+
+.stSelectbox div[data-baseweb="select"] > div,
+.stMultiSelect div[data-baseweb="select"] > div {
+    background: #fffdfb !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 14px !important;
+    color: var(--text) !important;
+}
+
+div[data-baseweb="select"] input {
+    color: var(--text) !important;
+}
+
+div[data-baseweb="popover"],
+div[role="listbox"],
+ul[role="listbox"],
+[data-baseweb="menu"] {
+    background: #fffdfb !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 16px !important;
+    box-shadow: var(--shadow) !important;
+}
+
+div[data-baseweb="popover"] *,
+ul[role="listbox"] *,
+[data-baseweb="menu"] * {
+    color: var(--text) !important;
+}
+
+ul[role="listbox"] li,
+div[role="option"],
+[data-baseweb="menu"] li,
+[data-baseweb="menu"] div {
+    background: #fffdfb !important;
+    color: var(--text) !important;
+}
+
+ul[role="listbox"] li:hover,
+ul[role="listbox"] li[aria-selected="true"],
+div[role="option"]:hover,
+div[role="option"][aria-selected="true"],
+[data-baseweb="menu"] li:hover,
+[data-baseweb="menu"] div:hover {
+    background: #fde7dc !important;
+    color: var(--text) !important;
+}
+
+div[data-testid="stMetric"] {
+    background: linear-gradient(180deg, #ffffff 0%, #fff8f4 100%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 18px;
+    box-shadow: var(--shadow);
+}
+
+[data-testid="stMetricLabel"] {
+    color: var(--muted) !important;
+    font-weight: 600 !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: var(--accent) !important;
+    font-weight: 800 !important;
+}
+
+[data-testid="stMetricDelta"] {
+    font-weight: 600 !important;
+}
+
+[data-testid="stDataFrame"] {
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 10px 24px rgba(161, 93, 61, 0.05);
+}
+
+[data-testid="stDataFrame"] * {
+    color: var(--text) !important;
+}
+
+[data-testid="stAlertContainer"] {
+    border-radius: 18px !important;
+}
+
+[data-testid="stChatMessage"] {
+    background: rgba(255, 255, 255, 0.72) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 22px !important;
+}
+
+.status-buy {
+    background: #edf9f1;
+    color: var(--success);
+    border: 1px solid #b9e7c9;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-weight: 700;
+    display: inline-block;
+}
+
+.status-sell {
+    background: #fff1f3;
+    color: var(--danger);
+    border: 1px solid #f6bcc5;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-weight: 700;
+    display: inline-block;
+}
+
+.status-hold {
+    background: #fff8e9;
+    color: var(--warning);
+    border: 1px solid #f2d193;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-weight: 700;
+    display: inline-block;
+}
+
+.hero-panel {
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 247, 240, 0.92) 100%);
+    border: 1px solid var(--border);
+    border-radius: 28px;
+    padding: 24px;
+    box-shadow: 0 20px 50px rgba(161, 93, 61, 0.10);
+}
+
+.soft-note {
+    color: var(--muted) !important;
+    font-size: 0.95rem;
+}
+
+#MainMenu {visibility: hidden;}
+footer {visibility: hidden;}

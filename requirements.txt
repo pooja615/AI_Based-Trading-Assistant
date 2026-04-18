@@ -1,0 +1,17 @@
+fastapi
+uvicorn
+sqlalchemy
+psycopg2-binary
+passlib[bcrypt]
+python-jose[cryptography]
+python-multipart
+streamlit
+pandas
+numpy
+yfinance
+scikit-learn
+tensorflow
+anthropic
+plotly
+python-dotenv
+streamlit-audiorec
