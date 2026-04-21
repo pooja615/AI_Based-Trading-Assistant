@@ -15,7 +15,7 @@ require_login()
 render_auto_refresh_controls("wallet")
 
 st.title("Wallet")
-st.caption("Manage your demo balance, add or withdraw funds, and review wallet activity.")
+st.caption("Manage your demo balance with wallet methods like eSewa and Khalti, then download receipts for each transaction.")
 
 wallet_response = request_api("GET", "/wallet")
 if wallet_response.status_code != 200:
@@ -25,15 +25,51 @@ if wallet_response.status_code != 200:
 wallet = wallet_response.json()
 balance = wallet.get("balance", 0.0)
 
-top1, top2 = st.columns([1, 2])
+provider_map = {
+    "eSewa": {
+        "label": "eSewa",
+        "title": "eSewa Wallet",
+        "note": "Fast top-up and payment-style demo wallet flow.",
+        "color": "#60bb46",
+    },
+    "Khalti": {
+        "label": "Khalti",
+        "title": "Khalti Wallet",
+        "note": "Clean digital wallet demo flow for deposit and withdrawal.",
+        "color": "#5C2D91",
+    },
+}
+
+top1, top2 = st.columns([1.05, 1.95], gap="large")
 with top1:
     st.metric("Available Balance", f"Rs. {balance:,.2f}")
+    provider = st.radio(
+        "Choose Wallet Method",
+        options=list(provider_map.keys()),
+        horizontal=True,
+    )
+    provider_info = provider_map[provider]
+    st.markdown(
+        f"""
+        <div style="background:linear-gradient(135deg,{provider_info['color']}18 0%, #ffffff 100%);
+                    border:1px solid {provider_info['color']}55;border-radius:18px;padding:16px;margin-bottom:14px;">
+            <div style="font-size:1.05rem;font-weight:700;color:{provider_info['color']};">{provider_info['title']}</div>
+            <div style="font-size:0.92rem;color:#5f5751;">{provider_info['note']}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
     amount = st.number_input("Amount", min_value=1.0, value=1000.0, step=500.0)
-    note = st.text_input("Note", value="Demo wallet update")
+    note = st.text_input("Note", value=f"{provider} wallet update")
     action1, action2 = st.columns(2)
     with action1:
-        if st.button("Deposit", use_container_width=True):
-            response = request_api("POST", "/wallet/deposit", json={"amount": amount, "note": note})
+        if st.button(f"Deposit via {provider}", use_container_width=True):
+            response = request_api(
+                "POST",
+                "/wallet/deposit",
+                json={"amount": amount, "note": note, "provider": provider},
+            )
             if response.status_code == 200:
                 refresh_user_data()
                 st.success(response.json().get("message", "Deposit completed."))
@@ -41,8 +77,12 @@ with top1:
             else:
                 st.error(response.json().get("detail", "Deposit failed."))
     with action2:
-        if st.button("Withdraw", use_container_width=True):
-            response = request_api("POST", "/wallet/withdraw", json={"amount": amount, "note": note})
+        if st.button(f"Withdraw via {provider}", use_container_width=True):
+            response = request_api(
+                "POST",
+                "/wallet/withdraw",
+                json={"amount": amount, "note": note, "provider": provider},
+            )
             if response.status_code == 200:
                 refresh_user_data()
                 st.success(response.json().get("message", "Withdrawal completed."))
@@ -64,8 +104,12 @@ with top2:
     if transactions.empty:
         st.info("No wallet transactions yet.")
     else:
+        if "provider" not in transactions.columns:
+            transactions["provider"] = "Wallet"
+        transactions["provider"] = transactions["provider"].fillna("Wallet")
+
         receipt_options = [
-            f"{row['id']} | {row['transaction_type']} | Rs. {row['amount']:,.2f}"
+            f"{row['id']} | {row['provider']} | {row['transaction_type']} | Rs. {row['amount']:,.2f}"
             for _, row in transactions.iterrows()
         ]
         selected_receipt = st.selectbox("Download Receipt", receipt_options, index=0)
@@ -85,7 +129,7 @@ with top2:
         transactions["timestamp"] = pd.to_datetime(transactions["timestamp"]).dt.strftime("%Y-%m-%d %H:%M")
         transactions["amount"] = transactions["amount"].map(lambda value: f"Rs. {value:,.2f}")
         st.dataframe(
-            transactions[["timestamp", "transaction_type", "amount", "note"]],
+            transactions[["timestamp", "provider", "transaction_type", "amount", "note"]],
             use_container_width=True,
             hide_index=True,
         )

@@ -1,4 +1,5 @@
 import secrets
+import re
 from datetime import datetime, timedelta
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile, status
@@ -17,6 +18,8 @@ from .market_service import (
 app = FastAPI(title="AI Trading Assistant Backend")
 
 RESET_TOKEN_EXPIRY_MINUTES = 15
+REGISTER_OTP_EXPIRY_MINUTES = 10
+register_otp_store: dict[str, dict] = {}
 
 
 def ensure_schema_updates() -> None:
@@ -25,12 +28,19 @@ def ensure_schema_updates() -> None:
     user_columns = {column["name"] for column in inspector.get_columns("users")}
 
     statements = []
+    if "full_name" not in user_columns:
+        statements.append("ALTER TABLE users ADD COLUMN full_name VARCHAR(120)")
     if "email" not in user_columns:
         statements.append("ALTER TABLE users ADD COLUMN email VARCHAR(255)")
+    if "phone" not in user_columns:
+        statements.append("ALTER TABLE users ADD COLUMN phone VARCHAR(20)")
     if "reset_token" not in user_columns:
         statements.append("ALTER TABLE users ADD COLUMN reset_token VARCHAR(32)")
     if "reset_token_expiry" not in user_columns:
         statements.append("ALTER TABLE users ADD COLUMN reset_token_expiry TIMESTAMP")
+    wallet_columns = {column["name"] for column in inspector.get_columns("wallet_transactions")} if "wallet_transactions" in inspector.get_table_names() else set()
+    if "provider" not in wallet_columns:
+        statements.append("ALTER TABLE wallet_transactions ADD COLUMN provider VARCHAR(30)")
 
     if not statements:
         models.Base.metadata.create_all(bind=database.engine)
@@ -47,6 +57,30 @@ ensure_schema_updates()
 
 def get_user_by_username(db: Session, username: str):
     return db.query(models.User).filter(models.User.username == username.strip()).first()
+
+
+def get_user_by_identifier(db: Session, identifier: str):
+    normalized = identifier.strip()
+    return (
+        db.query(models.User)
+        .filter(
+            (models.User.username == normalized)
+            | (models.User.email == normalized.lower())
+            | (models.User.phone == normalized)
+        )
+        .first()
+    )
+
+
+def generate_unique_username(db: Session, full_name: str, email: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "", email.split("@")[0].lower()) or re.sub(r"[^a-z0-9]+", "", full_name.lower())
+    base = (base or "user")[:24]
+    candidate = base
+    suffix = 1
+    while db.query(models.User).filter(models.User.username == candidate).first():
+        candidate = f"{base}{suffix}"
+        suffix += 1
+    return candidate
 
 
 def get_portfolio_payload(current_user: models.User, db: Session):
@@ -68,11 +102,19 @@ def get_portfolio_payload(current_user: models.User, db: Session):
     return result
 
 
-def add_wallet_transaction(db: Session, user_id: int, transaction_type: str, amount: float, note: str | None = None):
+def add_wallet_transaction(
+    db: Session,
+    user_id: int,
+    transaction_type: str,
+    amount: float,
+    note: str | None = None,
+    provider: str | None = None,
+):
     db.add(
         models.WalletTransaction(
             user_id=user_id,
             transaction_type=transaction_type,
+            provider=provider,
             amount=amount,
             note=note,
         )
@@ -90,6 +132,31 @@ def add_notification(db: Session, user_id: int, notification_type: str, title: s
     )
 
 
+@app.post("/register/request-otp", response_model=schemas.OtpResponse)
+def request_register_otp(payload: schemas.OtpRequest, db: Session = Depends(database.get_db)):
+    email = payload.email.strip().lower()
+    phone = payload.phone.strip()
+    full_name = payload.full_name.strip()
+
+    if db.query(models.User).filter(models.User.email == email).first():
+        raise HTTPException(status_code=400, detail="Email already registered")
+    if db.query(models.User).filter(models.User.phone == phone).first():
+        raise HTTPException(status_code=400, detail="Phone number already registered")
+
+    otp_code = f"{secrets.randbelow(900000) + 100000}"
+    register_otp_store[email] = {
+        "phone": phone,
+        "full_name": full_name,
+        "otp_code": otp_code,
+        "expires_at": datetime.utcnow() + timedelta(minutes=REGISTER_OTP_EXPIRY_MINUTES),
+    }
+    return {
+        "message": "Demo OTP generated successfully. Use this code to complete registration.",
+        "otp_code": otp_code,
+        "expires_in_minutes": REGISTER_OTP_EXPIRY_MINUTES,
+    }
+
+
 def build_wallet_receipt_pdf(transaction: dict, username: str, balance: float) -> bytes:
     issued_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
     lines = [
@@ -98,6 +165,7 @@ def build_wallet_receipt_pdf(transaction: dict, username: str, balance: float) -
         f"Receipt ID: WLT-{transaction['id']}",
         f"User: {username}",
         f"Transaction Type: {transaction['transaction_type']}",
+        f"Provider: {transaction.get('provider') or 'Wallet'}",
         f"Amount: Rs. {transaction['amount']:,.2f}",
         f"Note: {transaction.get('note') or 'N/A'}",
         f"Transaction Time: {transaction['timestamp']}",
@@ -142,21 +210,31 @@ def build_wallet_receipt_pdf(transaction: dict, username: str, balance: float) -
     return "".join(pdf_parts).encode("latin-1", errors="ignore")
 
 
-@app.post("/register", response_model=schemas.UserResponse)
+@app.post("/register", response_model=schemas.Token)
 def register_user(user: schemas.UserCreate, db: Session = Depends(database.get_db)):
-    existing_user = get_user_by_username(db, user.username)
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Username already registered")
+    normalized_email = user.email.strip().lower()
+    full_name = user.full_name.strip()
+    normalized_phone = user.phone.strip() if user.phone else ""
 
-    normalized_email = user.email.strip().lower() if user.email else None
-    if normalized_email:
-        email_match = db.query(models.User).filter(models.User.email == normalized_email).first()
-        if email_match:
-            raise HTTPException(status_code=400, detail="Email already registered")
+    if not full_name:
+        raise HTTPException(status_code=400, detail="Full name is required")
+    if not normalized_email or not re.fullmatch(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$", normalized_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address")
+    if len(user.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters long")
+
+    if db.query(models.User).filter(models.User.email == normalized_email).first():
+        raise HTTPException(status_code=400, detail="Email already registered")
+    if normalized_phone and db.query(models.User).filter(models.User.phone == normalized_phone).first():
+        raise HTTPException(status_code=400, detail="Phone number already registered")
+
+    username = generate_unique_username(db, full_name, normalized_email)
 
     new_user = models.User(
-        username=user.username.strip(),
+        full_name=full_name,
+        username=username,
         email=normalized_email,
+        phone=normalized_phone or None,
         hashed_password=auth.get_password_hash(user.password),
         balance=100000.0,
     )
@@ -172,7 +250,13 @@ def register_user(user: schemas.UserCreate, db: Session = Depends(database.get_d
         "Your account was created successfully and the demo balance of Rs. 1,00,000 is ready.",
     )
     db.commit()
-    return new_user
+
+    access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = auth.create_access_token(
+        data={"sub": new_user.email or new_user.username},
+        expires_delta=access_token_expires,
+    )
+    return {"access_token": access_token, "token_type": "bearer"}
 
 
 @app.post("/login", response_model=schemas.Token)
@@ -180,17 +264,21 @@ def login_for_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(database.get_db),
 ):
-    user = get_user_by_username(db, form_data.username)
+    user = get_user_by_identifier(db, form_data.username)
     if not user or not auth.verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail="Incorrect email, phone, username, or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if auth.is_legacy_hash(user.hashed_password):
+        user.hashed_password = auth.get_password_hash(form_data.password)
+        db.commit()
+
     access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = auth.create_access_token(
-        data={"sub": user.username},
+        data={"sub": user.email or user.username},
         expires_delta=access_token_expires,
     )
     return {"access_token": access_token, "token_type": "bearer"}
@@ -201,7 +289,7 @@ def forgot_password(
     payload: schemas.ForgotPasswordRequest,
     db: Session = Depends(database.get_db),
 ):
-    user = get_user_by_username(db, payload.username)
+    user = get_user_by_identifier(db, payload.identifier)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -222,7 +310,7 @@ def reset_password(
     payload: schemas.ResetPasswordRequest,
     db: Session = Depends(database.get_db),
 ):
-    user = get_user_by_username(db, payload.username)
+    user = get_user_by_identifier(db, payload.identifier)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -419,6 +507,7 @@ def get_wallet(
         {
             "id": item.id,
             "transaction_type": item.transaction_type,
+            "provider": item.provider,
             "amount": item.amount,
             "note": item.note,
             "timestamp": item.timestamp,
@@ -439,14 +528,22 @@ def wallet_deposit(
 ):
     if payload.amount <= 0:
         raise HTTPException(status_code=400, detail="Deposit amount must be greater than zero")
+    provider = (payload.provider or "Wallet").strip()
     current_user.balance += payload.amount
-    add_wallet_transaction(db, current_user.id, "DEPOSIT", payload.amount, payload.note or "Wallet top-up")
+    add_wallet_transaction(
+        db,
+        current_user.id,
+        "DEPOSIT",
+        payload.amount,
+        payload.note or f"{provider} wallet top-up",
+        provider=provider,
+    )
     add_notification(
         db,
         current_user.id,
         "Wallet",
-        "Deposit Completed",
-        f"Rs. {payload.amount:,.2f} was added to your wallet.",
+        f"{provider} Deposit Completed",
+        f"Rs. {payload.amount:,.2f} was added to your wallet via {provider}.",
     )
     db.commit()
     db.refresh(current_user)
@@ -463,14 +560,22 @@ def wallet_withdraw(
         raise HTTPException(status_code=400, detail="Withdrawal amount must be greater than zero")
     if current_user.balance < payload.amount:
         raise HTTPException(status_code=400, detail="Insufficient balance")
+    provider = (payload.provider or "Wallet").strip()
     current_user.balance -= payload.amount
-    add_wallet_transaction(db, current_user.id, "WITHDRAW", payload.amount, payload.note or "Wallet withdrawal")
+    add_wallet_transaction(
+        db,
+        current_user.id,
+        "WITHDRAW",
+        payload.amount,
+        payload.note or f"{provider} wallet withdrawal",
+        provider=provider,
+    )
     add_notification(
         db,
         current_user.id,
         "Wallet",
-        "Withdrawal Completed",
-        f"Rs. {payload.amount:,.2f} was withdrawn from your wallet.",
+        f"{provider} Withdrawal Completed",
+        f"Rs. {payload.amount:,.2f} was withdrawn from your wallet via {provider}.",
     )
     db.commit()
     db.refresh(current_user)
@@ -517,6 +622,7 @@ def wallet_receipt(
         {
             "id": transaction.id,
             "transaction_type": transaction.transaction_type,
+            "provider": transaction.provider,
             "amount": transaction.amount,
             "note": transaction.note,
             "timestamp": transaction.timestamp.strftime("%Y-%m-%d %H:%M:%S"),

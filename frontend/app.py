@@ -1,10 +1,18 @@
+import re
+
 import streamlit as st
+from requests.exceptions import JSONDecodeError
 
 from utils import API_URL, clear_session, init_session_state, load_css, refresh_user_data, request_api
 
-st.set_page_config(page_title="NexusTrade", layout="wide")
+st.set_page_config(page_title="NexusTrade", layout="wide", initial_sidebar_state="collapsed")
 load_css()
 init_session_state()
+
+if "auth_view" not in st.session_state:
+    st.session_state.auth_view = "login"
+if "auth_notice" not in st.session_state:
+    st.session_state.auth_notice = ""
 
 
 def render_authenticated_home():
@@ -33,6 +41,7 @@ def render_authenticated_home():
 
     if st.sidebar.button("Log Out", use_container_width=True):
         clear_session()
+        st.session_state.auth_view = "login"
         st.rerun()
 
     st.markdown(
@@ -42,110 +51,238 @@ def render_authenticated_home():
     st.caption(f"Backend connected to `{API_URL}`")
 
 
+def switch_auth_view(view: str):
+    st.session_state.auth_view = view
+
+
+def is_valid_email(email: str) -> bool:
+    return bool(re.fullmatch(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$", email.strip()))
+
+
+def handle_auth_success(access_token: str):
+    st.session_state.token = access_token
+    refresh_user_data()
+    if st.session_state.user_data:
+        st.session_state.username = st.session_state.user_data["username"]
+    st.rerun()
+
+
+def get_response_detail(response, fallback: str) -> str:
+    try:
+        payload = response.json()
+        if isinstance(payload, dict):
+            return payload.get("detail", fallback)
+    except (ValueError, JSONDecodeError):
+        pass
+
+    text = (response.text or "").strip()
+    return text or fallback
+
+
+def render_auth_header():
+    st.markdown("<div class='auth-center-shell'>", unsafe_allow_html=True)
+    st.markdown("<h1 class='auth-main-title'>NexusTrade (NEPSE Edu)</h1>", unsafe_allow_html=True)
+    st.markdown(
+        "<p class='auth-main-subtitle'>Institutional-grade trading simulation platform tailored for the Nepal Stock Exchange.</p>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        "<div class='auth-disclaimer'>Disclaimer: This application is for educational purposes only. All funds and transactions are simulated.</div>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        """
+        <div class='auth-market-note'>
+            For Nepal market live-style quotes, use fallback Nepal sources. You can still use other providers for other markets.
+        </div>
+        <div class='auth-badges'>
+            <span>MARKET_DATA_PROVIDER=sharebazaar</span>
+            <span>alphavantage</span>
+            <span>twelvedata</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_auth_nav():
+    login_active = "active" if st.session_state.auth_view == "login" else ""
+    register_active = "active" if st.session_state.auth_view == "register" else ""
+    forgot_active = "active" if st.session_state.auth_view == "forgot" else ""
+    st.markdown(
+        f"""
+        <div class="auth-nav">
+            <span class="auth-nav-item {login_active}">Log In</span>
+            <span class="auth-nav-item {register_active}">Register</span>
+            <span class="auth-nav-item {forgot_active}">Forgot Password</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    nav1, nav2, nav3 = st.columns(3, gap="small")
+    if nav1.button("Log In", key="auth_nav_login", use_container_width=True):
+        switch_auth_view("login")
+        st.rerun()
+    if nav2.button("Register", key="auth_nav_register", use_container_width=True):
+        switch_auth_view("register")
+        st.rerun()
+    if nav3.button("Forgot Password", key="auth_nav_forgot", use_container_width=True):
+        switch_auth_view("forgot")
+        st.rerun()
+
+
+def render_login_form():
+    if st.session_state.auth_notice:
+        st.success(st.session_state.auth_notice)
+        st.session_state.auth_notice = ""
+
+    with st.form("login_form", clear_on_submit=False):
+        email = st.text_input("Email", placeholder="Enter your email", key="login_email")
+        password = st.text_input("Password", type="password", placeholder="Enter your password", key="login_password")
+        submitted = st.form_submit_button("Log In", use_container_width=True)
+
+    if not submitted:
+        return
+
+    if not email or not password:
+        st.error("Please enter your email and password.")
+        return
+    if not is_valid_email(email):
+        st.error("Please enter a valid email address.")
+        return
+
+    response = request_api("POST", "/login", data={"username": email.strip().lower(), "password": password})
+    if response.status_code == 200:
+        handle_auth_success(response.json()["access_token"])
+        return
+
+    st.error(get_response_detail(response, "Invalid email or password."))
+
+
+def render_register_form():
+    with st.form("register_form", clear_on_submit=False):
+        full_name = st.text_input("Full Name", placeholder="Enter your full name", key="register_full_name")
+        email = st.text_input("Email", placeholder="Enter your email", key="register_email")
+        password = st.text_input("Password", type="password", placeholder="Create a password", key="register_password")
+        confirm_password = st.text_input(
+            "Confirm Password",
+            type="password",
+            placeholder="Confirm your password",
+            key="register_confirm_password",
+        )
+        submitted = st.form_submit_button("Register Account", use_container_width=True)
+
+    if not submitted:
+        return
+
+    if not all([full_name, email, password, confirm_password]):
+        st.error("Please fill in full name, email, password, and confirm password.")
+        return
+    if not is_valid_email(email):
+        st.error("Please enter a valid email address.")
+        return
+    if password != confirm_password:
+        st.error("Password and confirm password do not match.")
+        return
+    if len(password) < 6:
+        st.error("Password must be at least 6 characters long.")
+        return
+
+    response = request_api(
+        "POST",
+        "/register",
+        json={
+            "full_name": full_name.strip(),
+            "email": email.strip().lower(),
+            "password": password,
+        },
+    )
+    if response.status_code == 200:
+        st.session_state.auth_notice = "Account has been activated successfully. Please log in with your email and password."
+        switch_auth_view("login")
+        st.rerun()
+        return
+
+    st.error(get_response_detail(response, "Registration failed."))
+
+
+def render_forgot_password_form():
+    with st.form("forgot_request_form", clear_on_submit=False):
+        email = st.text_input("Email", placeholder="Enter your registered email", key="forgot_email")
+        request_submitted = st.form_submit_button("Generate Reset Code", use_container_width=True)
+
+    if request_submitted:
+        if not email:
+            st.error("Please enter your registered email.")
+        elif not is_valid_email(email):
+            st.error("Please enter a valid email address.")
+        else:
+            response = request_api("POST", "/forgot-password", json={"identifier": email.strip().lower()})
+            if response.status_code == 200:
+                data = response.json()
+                st.success(data["message"])
+                if data.get("reset_token"):
+                    st.info(f"Reset code: `{data['reset_token']}`")
+            else:
+                st.error(get_response_detail(response, "Could not generate reset code."))
+
+    with st.form("reset_password_form", clear_on_submit=False):
+        email = st.text_input("Email", placeholder="Enter your registered email", key="reset_email")
+        reset_code = st.text_input("Reset Code", placeholder="Enter reset code", key="reset_code")
+        new_password = st.text_input(
+            "New Password",
+            type="password",
+            placeholder="Enter new password",
+            key="reset_new_password",
+        )
+        reset_submitted = st.form_submit_button("Reset Password", use_container_width=True)
+
+    if not reset_submitted:
+        return
+
+    if not email or not reset_code or not new_password:
+        st.error("Email, reset code, and new password are required.")
+        return
+    if not is_valid_email(email):
+        st.error("Please enter a valid email address.")
+        return
+    if len(new_password) < 6:
+        st.error("New password must be at least 6 characters long.")
+        return
+
+    response = request_api(
+        "POST",
+        "/reset-password",
+        json={
+            "identifier": email.strip().lower(),
+            "reset_token": reset_code.strip(),
+            "new_password": new_password,
+        },
+    )
+    if response.status_code == 200:
+        st.success(response.json()["message"])
+        switch_auth_view("login")
+        st.rerun()
+        return
+
+    st.error(get_response_detail(response, "Password reset failed."))
+
+
 def render_auth_screen():
-    st.markdown(
-        "<h1 style='text-align: center; margin-top: 50px;'>NexusTrade (NEPSE Edu)</h1>",
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        "<p style='text-align: center; color: #a1a1aa;'>Institutional-grade trading simulation platform tailored for the Nepal Stock Exchange.</p>",
-        unsafe_allow_html=True,
-    )
-    st.warning(
-        "Disclaimer: This application is for educational purposes only. All funds and transactions are simulated."
-    )
-    st.caption(
-        "For Nepal market live-style quotes, use `MARKET_DATA_PROVIDER=sharebazaar` or fallback Nepal sources. You can still use `alphavantage` or `twelvedata` for other markets."
-    )
-
-    col1, col2, col3 = st.columns([1, 2, 1])
-    with col2:
-        st.markdown("<div class='glass-card'>", unsafe_allow_html=True)
-        t_login, t_register, t_forgot = st.tabs(["Log In", "Register", "Forgot Password"])
-
-        with t_login:
-            l_username = st.text_input("Username", key="login_username")
-            l_password = st.text_input("Password", type="password", key="login_password")
-            if st.button("Log In", use_container_width=True):
-                if not l_username or not l_password:
-                    st.error("Please enter both username and password.")
-                else:
-                    response = request_api(
-                        "POST",
-                        "/login",
-                        data={"username": l_username.strip(), "password": l_password},
-                    )
-                    if response.status_code == 200:
-                        data = response.json()
-                        st.session_state.token = data["access_token"]
-                        st.session_state.username = l_username.strip()
-                        refresh_user_data()
-                        st.rerun()
-                    else:
-                        st.error(response.json().get("detail", "Invalid credentials."))
-
-        with t_register:
-            r_username = st.text_input("New Username", key="register_username")
-            r_email = st.text_input("Email (optional)", key="register_email")
-            r_password = st.text_input("New Password", type="password", key="register_password")
-            if st.button("Register Account", use_container_width=True):
-                if not r_username or not r_password:
-                    st.error("Username and password are required.")
-                else:
-                    response = request_api(
-                        "POST",
-                        "/register",
-                        json={
-                            "username": r_username.strip(),
-                            "email": r_email.strip() or None,
-                            "password": r_password,
-                        },
-                    )
-                    if response.status_code == 200:
-                        st.success(
-                            "Account created successfully. Your demo account now has Rs. 1,00,000 virtual capital."
-                        )
-                    else:
-                        st.error(response.json().get("detail", "Registration failed."))
-
-        with t_forgot:
-            f_username = st.text_input("Username", key="forgot_username")
-            if st.button("Generate Reset Code", use_container_width=True):
-                if not f_username:
-                    st.error("Enter your username to generate a reset code.")
-                else:
-                    response = request_api("POST", "/forgot-password", json={"username": f_username.strip()})
-                    if response.status_code == 200:
-                        data = response.json()
-                        st.session_state.generated_reset_code = data["reset_token"]
-                        st.success(data["message"])
-                        st.info(
-                            f"Demo reset code: `{data['reset_token']}` (valid for {data['expires_in_minutes']} minutes)"
-                        )
-                    else:
-                        st.error(response.json().get("detail", "Could not generate reset code."))
-
-            reset_code = st.text_input("Reset Code", key="reset_code")
-            new_password = st.text_input("New Password", type="password", key="reset_new_password")
-            if st.button("Reset Password", use_container_width=True):
-                if not f_username or not reset_code or not new_password:
-                    st.error("Username, reset code, and new password are required.")
-                else:
-                    response = request_api(
-                        "POST",
-                        "/reset-password",
-                        json={
-                            "username": f_username.strip(),
-                            "reset_token": reset_code.strip(),
-                            "new_password": new_password,
-                        },
-                    )
-                    if response.status_code == 200:
-                        st.success(response.json()["message"])
-                    else:
-                        st.error(response.json().get("detail", "Password reset failed."))
-
+    render_auth_header()
+    left, center, right = st.columns([1.1, 1.7, 1.1])
+    with center:
+        st.markdown("<div class='auth-card'>", unsafe_allow_html=True)
+        render_auth_nav()
+        if st.session_state.auth_view == "register":
+            render_register_form()
+        elif st.session_state.auth_view == "forgot":
+            render_forgot_password_form()
+        else:
+            render_login_form()
         st.markdown("</div>", unsafe_allow_html=True)
+    st.markdown("</div>", unsafe_allow_html=True)
 
 
 if st.session_state.token:

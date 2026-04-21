@@ -4,30 +4,46 @@ import datetime
 
 # --- User Schemas ---
 class UserCreate(BaseModel):
-    username: str
-    email: Optional[str] = None
+    full_name: str
+    email: str
     password: str
+    phone: Optional[str] = None
+    otp_code: Optional[str] = None
 
 class UserResponse(BaseModel):
     id: int
+    full_name: Optional[str] = None
     username: str
     email: Optional[str] = None
+    phone: Optional[str] = None
     balance: float
     
     model_config = ConfigDict(from_attributes=True)
 
 class ForgotPasswordRequest(BaseModel):
-    username: str
+    identifier: str
 
 class ForgotPasswordResponse(BaseModel):
     message: str
-    reset_token: str
+    reset_token: Optional[str] = None
     expires_in_minutes: int
 
 class ResetPasswordRequest(BaseModel):
-    username: str
+    identifier: str
     reset_token: str
     new_password: str
+
+
+class OtpRequest(BaseModel):
+    email: str
+    phone: str
+    full_name: str
+
+
+class OtpResponse(BaseModel):
+    message: str
+    otp_code: str
+    expires_in_minutes: int
 
 # --- Token Schemas ---
 class Token(BaseModel):
@@ -69,12 +85,14 @@ class WatchlistRequest(BaseModel):
 
 class WalletAdjustmentRequest(BaseModel):
     amount: float
+    provider: Optional[str] = None
     note: Optional[str] = None
 
 
 class WalletTransactionItem(BaseModel):
     id: int
     transaction_type: str
+    provider: Optional[str] = None
     amount: float
     note: Optional[str] = None
     timestamp: datetime.datetime

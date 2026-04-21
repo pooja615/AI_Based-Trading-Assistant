@@ -7,8 +7,10 @@ class User(Base):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, index=True)
+    full_name = Column(String(120), nullable=True)
     username = Column(String(50), unique=True, index=True, nullable=False)
     email = Column(String(255), unique=True, index=True, nullable=True)
+    phone = Column(String(20), unique=True, index=True, nullable=True)
     hashed_password = Column(String(255), nullable=False)
     balance = Column(Float, default=100000.0) # Start with 1 Lakh
     reset_token = Column(String(32), nullable=True)
@@ -60,6 +62,7 @@ class WalletTransaction(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
     transaction_type = Column(String(20), nullable=False)
+    provider = Column(String(30), nullable=True)
     amount = Column(Float, nullable=False)
     note = Column(String(255), nullable=True)
     timestamp = Column(DateTime, default=datetime.datetime.utcnow)

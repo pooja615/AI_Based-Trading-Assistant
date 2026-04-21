@@ -1,10 +1,42 @@
 import os
 import json
+import re
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
+
+
+def is_valid_gmail(email: str) -> bool:
+    """
+    Validate Gmail address with specific rules:
+    - Must end with @gmail.com
+    - Local part (before @) must be 6–30 characters
+    - No consecutive dots (..)
+    - Cannot start or end with a dot
+    """
+    if not email or "@" not in email:
+        return False
+    
+    local, domain = email.rsplit("@", 1)
+    if domain.lower() != "gmail.com":
+        return False
+    
+    if not (6 <= len(local) <= 30):
+        return False
+    
+    if local.startswith(".") or local.endswith("."):
+        return False
+    
+    if ".." in local:
+        return False
+    
+    # Check for valid characters (alphanumeric, dot, underscore, hyphen)
+    if not re.match(r"^[a-zA-Z0-9._-]+$", local):
+        return False
+    
+    return True
 
 
 def load_css():
@@ -20,6 +52,7 @@ def init_session_state():
         "user_data": None,
         "chat_history": [],
         "live_snapshots": [],
+        "auth_view": "login",
     }
     for key, value in defaults.items():
         if key not in st.session_state:

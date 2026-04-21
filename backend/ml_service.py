@@ -270,10 +270,11 @@ def build_local_advisor_response(prompt: str, image_attached: bool = False, audi
     if audio_attached:
         attachments.append("I received your voice note. Audio recording is stored and attached, but text prompts still give the most accurate answer in offline demo mode.")
 
-    if any(word in lower_prompt for word in ["buy", "sell", "hold", "trade", "stock", "share"]):
+    if any(word in lower_prompt for word in ["buy", "sell", "hold", "trade", "stock", "share", "invest", "entry", "exit", "target", "stop loss"]):
         advice = (
             "Before trading, check company fundamentals, earnings trend, sector sentiment, support-resistance zones, volume behavior, and your risk capacity. "
-            "For Nepal, also watch promoter or public share supply events, book closure dates, AGM notices, and SEBON or NEPSE announcements."
+            "For Nepal, also watch promoter or public share supply events, book closure dates, AGM notices, and SEBON or NEPSE announcements. "
+            "A practical trade answer should cover entry zone, stop-loss discipline, possible upside or downside scenarios, and whether the setup looks more like buy, hold, or sell."
         )
     elif any(word in lower_prompt for word in ["portfolio", "diversify", "risk"]):
         advice = (
@@ -296,6 +297,9 @@ def build_local_advisor_response(prompt: str, image_attached: bool = False, audi
         "Tracked symbols in this workspace include Nepal banks, blue chips, hydropower names, and major global watchlist stocks."
     )
     parts.append(advice)
+    parts.append(
+        "You can ask about any trading topic here, including buy-sell-hold decisions, technical indicators, support and resistance, candlestick meaning, portfolio risk, Nepal banking stocks, hydropower stocks, or major global shares."
+    )
     parts.append("This is educational guidance only, not personal financial advice.")
     return "\n\n".join(parts)
 
@@ -343,7 +347,7 @@ def execute_claude_query(prompt: str, image_bytes: bytes = None, media_type: str
             messages=messages,
         )
         suffix = (
-            "\n\nVoice note received in this chat. If you want precise analysis from audio content, also type or paste the key spoken question."
+            "\n\nVoice note received in this chat. I have still provided trading guidance and market context. For even more precise analysis, you can also type the key spoken question."
             if audio_attached
             else ""
         )
